@@ -1,0 +1,9 @@
+{
+  "name": "tv-battle-map",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free, offline battle map with fog of war for in-person tabletop RPGs: GM screen + TV screen in the browser.",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": { "test": "node --test test/*.test.mjs" }
+}

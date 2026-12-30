@@ -1,0 +1,10 @@
+{
+  "name": "TV Battle Map with Fog of War",
+  "short_name": "Battle Map",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1b1b24",
+  "theme_color": "#1b1b24",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

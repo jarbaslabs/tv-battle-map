@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://jarbaslabs.dev/battle-map/sitemap.xml

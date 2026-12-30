@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV Battle Map with Fog of War for In-Person D&amp;D (Free, Offline)</title>
+<meta name="description" content="Free TV battle map with fog of war for in-person D&amp;D and any tabletop RPG. Load your map, paint fog on the GM screen, show the players a clean view on the TV. Grid, tokens, initiative tracker. No account, works offline, your maps never leave your computer.">
+<link rel="canonical" href="https://jarbaslabs.dev/battle-map/">
+<link rel="manifest" href="manifest.webmanifest">
+<meta property="og:title" content="Free TV Battle Map with Fog of War">
+<meta property="og:description" content="GM screen plus a player view for the TV. Fog of war, grid, tokens and initiative. No account, offline.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://jarbaslabs.dev/battle-map/">
+<meta name="theme-color" content="#1b1b24">
+<!-- analytics: the hosted copy adds a cookieless Cloudflare Web Analytics beacon here -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "name": "TV Battle Map with Fog of War",
+      "url": "https://jarbaslabs.dev/battle-map/",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Any (web browser on a laptop connected to a TV)",
+      "description": "Free battlemap for in-person D&D and other tabletop RPGs: GM view with fog of war, grid, tokens and initiative tracker, plus a player view for the TV.",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "publisher": { "@type": "Organization", "name": "Jarbas Labs", "url": "https://jarbaslabs.dev/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "How do I show a battle map on a TV with fog of war?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Connect your laptop to the TV (HDMI or screen casting) as a second screen. Open this page, load your map, press Open TV window and drag that window to the TV, then press F for fullscreen. You paint fog on your laptop; the TV shows black wherever the map is still hidden." } },
+        { "@type": "Question", "name": "Are my maps uploaded anywhere?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. The map image is kept in this browser on this computer (IndexedDB). Nothing is sent to a server, and the page works offline after the first visit." } },
+        { "@type": "Question", "name": "Does it only work for D&D 5e?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. It has no rules built in, so it works for D&D, Pathfinder, Call of Cthulhu, OSR games or anything played on a map. Any square grid size works." } },
+        { "@type": "Question", "name": "Can players see tokens hidden in the fog?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Not by default. A token whose centre is under fog is not drawn on the TV, so you can place monsters ahead of time. You can turn this off." } },
+        { "@type": "Question", "name": "Can I save a scene and continue next session?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. The last scene is kept in the browser automatically. Save scene downloads a file with the fog, tokens, grid and initiative (and the map image if you want), which you can open again on any computer." } }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+  :root { --bg:#1b1b24; --panel:#252532; --text:#ececf1; --muted:#a9a9b8; --accent:#ffb74d; --line:#3a3a4a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  a { color: var(--accent); }
+  header { padding: 12px 16px 4px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  header p { margin: 2px 0 8px; color: var(--muted); }
+  .app { display:grid; grid-template-columns: 330px 1fr; gap: 12px; padding: 0 16px 16px; }
+  .side { display:flex; flex-direction:column; gap:10px; max-height: 82vh; overflow-y:auto; overflow-x:hidden; padding-right:4px; }
+  .side fieldset { min-width:0; }
+  fieldset { border:1px solid var(--line); border-radius:8px; padding:8px 10px 10px; margin:0; background:var(--panel); }
+  legend { font-weight:600; padding:0 4px; }
+  label { display:block; font-size:.92rem; margin:4px 0; }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  input[type=number] { width: 5.2em; }
+  input[type=text] { width: 100%; }
+  input, button, select { font:inherit; }
+  input[type=text], input[type=number] { background:#111118; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 6px; }
+  button, .btn { background:#3b3b52; color:var(--text); border:1px solid #55556e; border-radius:6px; padding:6px 10px; cursor:pointer; text-decoration:none; display:inline-block; }
+  button.primary { background: var(--accent); color:#1b1b24; border-color: var(--accent); font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.small { padding:1px 6px; font-size:.8rem; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .tools label { display:inline-flex; gap:4px; align-items:center; margin-right:8px; }
+  #board { width:100%; height:82vh; display:block; background:#000; border-radius:8px; touch-action:none; cursor:crosshair; }
+  #initList { margin:6px 0; padding-left: 0; list-style:none; }
+  #initList li { display:flex; justify-content:space-between; align-items:center; padding:3px 6px; border-radius:4px; }
+  #initList li.current { background:#4a3b1f; outline:1px solid var(--accent); }
+  #status { min-height:1.5em; color: var(--muted); font-size:.9rem; }
+  main.info { max-width: 760px; padding: 8px 16px 40px; margin: 0 auto; }
+  main.info h2 { font-size:1.2rem; margin-top:1.6em; }
+  footer { text-align:center; color:var(--muted); padding: 16px; font-size:.9rem; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  .tvonly { display:none; }
+  /* TV view */
+  html.tv body { overflow:hidden; background:#000; }
+  html.tv .gmonly { display:none !important; }
+  html.tv .tvonly { display:block; }
+  html.tv .app { display:block; padding:0; }
+  html.tv #board { height:100vh; border-radius:0; cursor:default; }
+  #tvInit { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:rgba(0,0,0,.75); color:#fff; padding:8px 18px; border-radius:999px; font-size:clamp(16px,2.2vw,32px); }
+  #fullscreen { position:fixed; top:10px; right:10px; opacity:.35; }
+  #fullscreen:hover, #fullscreen:focus { opacity:1; }
+  @media (max-width: 860px) { .app { grid-template-columns: 1fr; } .side { max-height:none; } #board { height:60vh; } }
+</style>
+</head>
+<body>
+<header class="gmonly">
+  <h1>TV Battle Map with Fog of War</h1>
+  <p>A free battlemap for in-person D&amp;D: you paint the fog on your laptop, the players see the map on the TV. No account, works offline, maps stay on your computer.</p>
+</header>
+
+<div class="app">
+  <div class="side gmonly" aria-label="Game master controls">
+    <fieldset>
+      <legend>1. Map</legend>
+      <label for="mapFile">Map image (JPG, PNG, WebP)</label>
+      <input id="mapFile" type="file" accept="image/*">
+      <label><input id="startHidden" type="checkbox" checked> Start with the whole map hidden</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>2. TV</legend>
+      <div class="row">
+        <button id="openTv" class="primary" type="button">Open TV window</button>
+        <a id="tvLink" class="btn" href="?view=tv" target="_blank" rel="noopener">TV link (new tab)</a>
+      </div>
+      <label><input id="tvInitOn" type="checkbox"> Show turn and round on the TV</label>
+      <label><input id="tvHideTok" type="checkbox"> Hide tokens that are under fog</label>
+    </fieldset>
+
+    <fieldset class="tools">
+      <legend>3. Fog of war</legend>
+      <div role="radiogroup" aria-label="Tool">
+        <label><input type="radio" name="tool" value="brush-reveal" checked> Reveal brush</label>
+        <label><input type="radio" name="tool" value="brush-hide"> Hide brush</label>
+        <label><input type="radio" name="tool" value="rect-reveal"> Reveal box</label>
+        <label><input type="radio" name="tool" value="rect-hide"> Hide box</label>
+        <label><input type="radio" name="tool" value="move"> Move tokens</label>
+      </div>
+      <label for="brush">Brush size: <output id="brushOut" for="brush">2 squares</output></label>
+      <input id="brush" type="range" min="0.5" max="12" step="0.5" value="2">
+      <label for="fogAlpha">Fog on your screen (the TV is always solid black)</label>
+      <input id="fogAlpha" type="range" min="0.2" max="0.9" step="0.05" value="0.5">
+      <div class="row">
+        <button id="revealAll" type="button">Reveal all</button>
+        <button id="hideAll" type="button">Hide all</button>
+        <button id="undo" type="button" title="Ctrl or Cmd + Z">Undo</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>4. Grid</legend>
+      <div class="row">
+        <label for="gridSize">Square</label><input id="gridSize" type="number" min="4" max="1000" step="1">
+        <output id="gridSizeOut" for="gridSize"></output>
+      </div>
+      <div class="row">
+        <label for="gridX">Offset X</label><input id="gridX" type="number" step="1">
+        <label for="gridY">Y</label><input id="gridY" type="number" step="1">
+      </div>
+      <div class="row">
+        <label for="gridColor">Colour</label><input id="gridColor" type="color">
+        <label for="gridOpacity">Opacity</label><input id="gridOpacity" type="range" min="0" max="1" step="0.05">
+      </div>
+      <label><input id="gridGm" type="checkbox"> Grid on my screen</label>
+      <label><input id="gridTv" type="checkbox"> Grid on the TV</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>5. Tokens</legend>
+      <form id="tokenForm">
+        <label for="tokLabel">Label (first 3 letters show)</label>
+        <input id="tokLabel" type="text" maxlength="24" placeholder="Rogue, Orc 1...">
+        <div class="row">
+          <label for="tokColor">Colour</label><input id="tokColor" type="color" value="#c0392b">
+          <label for="tokSize">Size</label>
+          <select id="tokSize"><option value="0.5">Tiny</option><option value="1" selected>Medium</option><option value="2">Large</option><option value="3">Huge</option><option value="4">Gargantuan</option></select>
+          <button type="submit">Add</button>
+        </div>
+      </form>
+      <label><input id="snap" type="checkbox" checked> Snap to grid</label>
+      <div class="row"><span id="selInfo">No token selected</span> <button id="delToken" type="button" disabled>Delete token</button></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>6. Initiative</legend>
+      <form id="initForm">
+        <label for="cName">Name</label><input id="cName" type="text" maxlength="40" required>
+        <div class="row">
+          <label for="cInit">Roll</label><input id="cInit" type="number" step="1">
+          <label for="cBonus">Tie bonus</label><input id="cBonus" type="number" step="1">
+          <button type="submit">Add</button>
+        </div>
+        <label><input id="autoSort" type="checkbox" checked> Sort as I add</label>
+      </form>
+      <div class="row"><strong id="roundOut">Round 1</strong></div>
+      <ol id="initList" aria-label="Turn order"></ol>
+      <div class="row">
+        <button id="prevTurn" type="button">Back</button>
+        <button id="nextTurn" type="button" class="primary">Next turn</button>
+        <button id="sortInit" type="button">Sort</button>
+        <button id="clearInit" type="button">Clear</button>
+      </div>
+      <p id="turnLive" class="sr" aria-live="polite"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>7. Save</legend>
+      <div class="row"><button id="exportBtn" type="button">Save scene</button>
+        <label for="importFile" class="btn">Open scene</label><input id="importFile" class="sr" type="file" accept=".json,application/json"></div>
+      <label><input id="exportImg" type="checkbox" checked> Include the map image in the file</label>
+    </fieldset>
+    <p id="status" role="status"></p>
+  </div>
+
+  <canvas id="board" tabindex="0" aria-label="Battle map. Use the controls to reveal and hide areas and to move tokens."></canvas>
+  <p id="tvInit" class="tvonly" hidden aria-live="polite"></p>
+  <button id="fullscreen" class="tvonly" type="button">Fullscreen (F)</button>
+</div>
+
+<main class="info gmonly">
+  <h2>How to run a TV battle map with fog of war</h2>
+  <ol>
+    <li>Plug your laptop into the TV with HDMI and set the TV as a second screen (extend, not mirror).</li>
+    <li>Load a map image. It is kept in this browser; nothing is uploaded.</li>
+    <li>Press <strong>Open TV window</strong>, drag the new window to the TV and press <strong>F</strong> for fullscreen.</li>
+    <li>Match the grid to the map's squares with the Square and Offset fields.</li>
+    <li>Reveal rooms with the brush or the box as the party explores. Your screen shows the fog see-through; the TV shows solid black.</li>
+    <li>Add tokens and an initiative list. The TV can show whose turn it is and the round.</li>
+  </ol>
+  <p>Mirroring the screen instead? Use the TV link in a second tab and keep it in fullscreen on the TV; the fog stays solid on that tab.</p>
+
+  <h2>A battlemap for in-person D&amp;D, without a VTT</h2>
+  <p>Most virtual tabletops are built for online play: accounts, player logins, character sheets. At a real table you mostly need two things: a map on the TV that the players can see, and fog you control. This page does just that, in your browser, for any system and any map you own.</p>
+
+  <h2>Questions</h2>
+  <h3>Are my maps uploaded anywhere?</h3>
+  <p>No. The image is stored in this browser on this computer. The page works offline after the first visit.</p>
+  <h3>Does it only work for D&amp;D 5e?</h3>
+  <p>No rules are built in, so it works for Pathfinder, Call of Cthulhu, OSR games or anything played on a map.</p>
+  <h3>Can players see tokens hidden in the fog?</h3>
+  <p>Not by default: a token whose centre is under fog is not drawn on the TV, so you can place monsters ahead of time.</p>
+  <h3>Can I save a scene for next session?</h3>
+  <p>Yes. The last scene is kept automatically. <strong>Save scene</strong> downloads a file with fog, tokens, grid and initiative, and the map if you want.</p>
+  <h3>Which browsers work?</h3>
+  <p>Current Chrome, Edge, Firefox and Safari. Both windows must be in the same browser on the same computer.</p>
+</main>
+<footer class="gmonly">Battle Map by <a href="https://jarbaslabs.dev/">Jarbas Labs</a>. Free, no account, no tracking cookies.</footer>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
