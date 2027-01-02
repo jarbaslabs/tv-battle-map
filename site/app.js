@@ -6,6 +6,8 @@
   var TV = new URLSearchParams(location.search).get('view') === 'tv';
   var STORE_KEY = 'jl-battle-map-scene';
   var chan = 'BroadcastChannel' in window ? new BroadcastChannel('jl-battle-map') : null;
+  // Only one GM tab controls the TV: the one that announced itself last (see claimTv and BattleCore.claimOwner).
+  var tabId = B.newTabId(), owner = B.newOwner(), readOnly = false;
 
   var scene = B.defaultScene();
   var mapImg = null;      // ImageBitmap or HTMLImageElement
@@ -45,18 +47,27 @@
   }
 
   var saveTimer = 0, sendQueued = false;
+  function saveNow() {
+    clearTimeout(saveTimer);
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(B.serializeScene(scene))); return true; } catch (e) { status('Could not save in this browser: ' + e.message); return false; }
+  }
+  // A new map image is stored only after its scene (fog) is saved, so a reload never pairs it with the old fog.
+  function storeMap(blob) {
+    if (!saveNow()) return false;
+    idbPut('map', blob).catch(function () { status('Map shown, but this browser would not keep it after a reload.'); });
+    return true;
+  }
   function changed(opts) {
     opts = opts || {};
     if (opts.fog) redrawFog();
     draw();
     if (TV) return;
+    if (readOnly) { renderTracker(); return; }
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(function () {
-      try { localStorage.setItem(STORE_KEY, JSON.stringify(B.serializeScene(scene))); } catch (e) { status('Could not save in this browser: ' + e.message); }
-    }, 300);
+    saveTimer = setTimeout(saveNow, 300);
     if (chan && !sendQueued) {
       sendQueued = true;
-      requestAnimationFrame(function () { sendQueued = false; chan.postMessage({ type: 'state', scene: B.serializeScene(scene) }); });
+      requestAnimationFrame(function () { sendQueued = false; if (!readOnly) chan.postMessage({ type: 'state', id: tabId, scene: B.serializeScene(scene) }); });
     }
     renderTracker();
   }
@@ -64,15 +75,24 @@
   function loadImageBlob(blob) {
     return new Promise(function (res, rej) {
       var url = URL.createObjectURL(blob), img = new Image();
-      img.onload = function () { res(img); };
+      img.onload = function () {
+        if (B.imageTooBig(img.naturalWidth, img.naturalHeight)) {
+          URL.revokeObjectURL(url);
+          rej(new Error('This image is too large (' + img.naturalWidth + ' x ' + img.naturalHeight + ' px). Use one up to ' + B.IMAGE_MAX_SIDE + ' px on each side and ' + Math.round(B.IMAGE_MAX_PIXELS / 1e6) + ' megapixels.'));
+          return;
+        }
+        // Decode before freeing the URL, so drawing never needs it again.
+        var done = function () { URL.revokeObjectURL(url); res(img); };
+        if (img.decode) img.decode().then(done, done); else done();
+      };
       img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('This file is not an image the browser can open')); };
       img.src = url;
     });
   }
 
   function setMapBlob(blob) {
-    mapBlob = blob;
-    return loadImageBlob(blob).then(function (img) { mapImg = img; return img; });
+    // Only a blob that passed the checks becomes the current map (sent to new TVs and exported).
+    return loadImageBlob(blob).then(function (img) { mapBlob = blob; mapImg = img; return img; });
   }
 
   function status(msg) { var s = $('status'); if (s) s.textContent = msg; }
@@ -94,6 +114,7 @@
   }
 
   var rectPreview = null, selected = null, cursor = null;
+  var tvImageLoading = 0, tvAwaitState = false; // TV only: see draw()
 
   function draw() {
     var dpr = window.devicePixelRatio || 1, r = canvas.getBoundingClientRect();
@@ -101,6 +122,8 @@
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+    // TV between a new map image and its scene: draw nothing, so the new map never shows under the old fog.
+    if (TV && (tvImageLoading || tvAwaitState)) { drawInitiativeBanner(dpr); return; }
     if (!mapImg || !scene.map.w) {
       ctx.fillStyle = '#bbb'; ctx.font = (18 * dpr) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText(TV ? 'Waiting for the GM to load a map...' : 'Load a map image to start', W / 2, H / 2);
@@ -176,10 +199,16 @@
     if (chan) {
       chan.onmessage = function (e) {
         var m = e.data || {};
+        if (m.type === 'gm') { B.claimOwner(owner, m, Date.now()); return; }
+        // Only the GM tab that claimed the TV last may change it (a stale tab could undo hidden fog).
+        if ((m.type === 'state' || m.type === 'image') && !B.tvAccepts(owner, m)) return;
         if (m.type === 'state') {
-          try { scene = B.parseScene(m.scene).scene; redrawFog(); draw(); } catch (err) { /* ignore bad message */ }
+          try { scene = B.parseScene(m.scene).scene; tvAwaitState = false; redrawFog(); draw(); } catch (err) { /* ignore bad message */ }
         } else if (m.type === 'image' && m.blob) {
-          setMapBlob(m.blob).then(draw);
+          // Hold the screen black until this image is decoded and the scene sent after it (its fog) has arrived.
+          tvImageLoading++; tvAwaitState = true; draw();
+          setMapBlob(m.blob).catch(function () { /* image refused (too large or unreadable) */ })
+            .then(function () { tvImageLoading--; draw(); });
         }
       };
       chan.postMessage({ type: 'hello' });
@@ -193,13 +222,50 @@
   }
 
   // ---------- GM ----------
+  function claimTv(fresh) {
+    var m = { type: 'gm', id: tabId, at: fresh ? B.nextClaimAt(owner, Date.now()) : owner.at };
+    if (fresh) B.claimOwner(owner, m, Date.now());
+    chan.postMessage(m);
+  }
+  function sendAll() {
+    claimTv(false);
+    if (mapBlob) chan.postMessage({ type: 'image', id: tabId, blob: mapBlob });
+    chan.postMessage({ type: 'state', id: tabId, scene: B.serializeScene(scene) });
+  }
+  function setReadOnly(on) {
+    readOnly = on;
+    document.documentElement.classList.toggle('readonly', on);
+    $('ownerBar').hidden = !on;
+    if (!on) status('This tab controls the TV again.');
+  }
   if (chan) {
     chan.onmessage = function (e) {
-      if (e.data && e.data.type === 'hello') {
-        if (mapBlob) chan.postMessage({ type: 'image', blob: mapBlob });
-        chan.postMessage({ type: 'state', scene: B.serializeScene(scene) });
+      var m = e.data || {};
+      if (m.type === 'gm' && m.id !== tabId) {
+        // A newer GM tab took the TV: go read-only. An older one announced late: remind it that this tab owns the TV.
+        if (B.claimOwner(owner, m, Date.now())) setReadOnly(true);
+        else if (!readOnly) claimTv(false);
+        return;
       }
+      if (readOnly) {
+        // Mirror the owner so "Use this tab" starts from what the TV shows now.
+        if (m.type === 'state' && B.fromOwner(owner, m)) {
+          try { scene = B.parseScene(m.scene).scene; initControls(); redrawFog(); draw(); } catch (err) { /* ignore bad message */ }
+        } else if (m.type === 'image' && m.blob && B.fromOwner(owner, m)) {
+          setMapBlob(m.blob).then(draw).catch(function () {});
+        }
+        return;
+      }
+      // Another GM tab without an owner id (an older version of this page) is editing too.
+      if (m.type === 'state') status('This battle map is open in another tab. Close the other tab so the TV shows only this one.');
+      if (m.type === 'hello') sendAll();
     };
+    $('takeOver').addEventListener('click', function () {
+      claimTv(true); setReadOnly(false);
+      if (mapBlob) chan.postMessage({ type: 'image', id: tabId, blob: mapBlob });
+      changed({ fog: true });
+    });
+    claimTv(true);
   } else {
     status('This browser cannot sync a second window (no BroadcastChannel). Try Chrome, Edge, Firefox or Safari 15.4+.');
   }
@@ -288,6 +354,7 @@
 
   // map file
   $('mapFile').addEventListener('change', function () {
+    if (readOnly) { status('This tab is read-only. Press "Use this tab" first.'); this.value = ''; return; }
     var file = this.files && this.files[0];
     if (!file) return;
     setMapBlob(file).then(function (img) {
@@ -299,10 +366,11 @@
         scene.fog = B.createFog(sz.cols, sz.rows, $('startHidden').checked);
         scene.tokens = []; undo = [];
       }
-      idbPut('map', file).catch(function () { status('Map shown, but this browser would not keep it after a reload.'); });
-      if (chan) chan.postMessage({ type: 'image', blob: file });
+      var kept = storeMap(file);
+      if (chan) chan.postMessage({ type: 'image', id: tabId, blob: file });
       changed({ fog: true });
-      status('Loaded ' + file.name + ' (' + img.naturalWidth + ' x ' + img.naturalHeight + ' px). It stays on this device.');
+      status(kept ? 'Loaded ' + file.name + ' (' + img.naturalWidth + ' x ' + img.naturalHeight + ' px). It stays on this device.'
+        : 'Map shown, but browser storage is full: after a reload the previous map comes back.');
     }).catch(function (e) { status(e.message); });
   });
 
@@ -408,21 +476,29 @@
       a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
       a.download = (scene.map.name || 'scene').replace(/\.[^.]+$/, '') + '.battlemap.json';
       document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
       status('Scene saved to your downloads.');
     });
   });
   $('importFile').addEventListener('change', function () {
+    if (readOnly) { status('This tab is read-only. Press "Use this tab" first.'); this.value = ''; return; }
     var file = this.files && this.files[0]; if (!file) return;
+    if (file.size > B.SCENE_MAX_BYTES) { status('Could not open that file: it is larger than ' + Math.round(B.SCENE_MAX_BYTES / 1048576) + ' MB.'); this.value = ''; return; }
     file.text().then(function (txt) {
       var r = B.parseScene(txt);
       var p = r.mapImage ? fetch(r.mapImage).then(function (x) { return x.blob(); }).then(function (b) {
-        return setMapBlob(b).then(function () { idbPut('map', b).catch(function () {}); if (chan) chan.postMessage({ type: 'image', blob: b }); });
-      }) : Promise.resolve();
-      return p.then(function () {
+        return setMapBlob(b).then(function (img) {
+          // Trust the image, not the file: a forged map.w/h would stretch it and inflate the grid.
+          r.scene.map.w = img.naturalWidth; r.scene.map.h = img.naturalHeight;
+          if (chan) chan.postMessage({ type: 'image', id: tabId, blob: b }); return b; });
+      }) : Promise.resolve(null);
+      return p.then(function (b) {
         scene = r.scene; undo = []; selected = null;
         if (!scene.fog && scene.map.w) { var sz = B.fogSize(scene.map.w, scene.map.h); scene.fog = B.createFog(sz.cols, sz.rows, true); }
+        var kept = b ? storeMap(b) : saveNow();
         initControls(); changed({ fog: true });
-        status('Scene loaded' + (r.mapImage ? '.' : '. This file has no map image: load the same map file again.'));
+        status(!kept ? 'Scene shown, but browser storage is full: after a reload the previous scene comes back.'
+          : 'Scene loaded' + (r.mapImage ? '.' : '. This file has no map image: load the same map file again.'));
       });
     }).catch(function (e) { status('Could not open that file: ' + e.message); });
     this.value = '';
@@ -432,8 +508,8 @@
   function initControls() {
     if (!controlsBound) {
       bindGrid('gridSize', 'size', function (v) { return B.clamp(Number(v) || 50, 4, 1000); });
-      bindGrid('gridX', 'offsetX', function (v) { return Number(v) || 0; });
-      bindGrid('gridY', 'offsetY', function (v) { return Number(v) || 0; });
+      bindGrid('gridX', 'offsetX', function (v) { return B.clamp(Number(v) || 0, -B.OFFSET_MAX, B.OFFSET_MAX); });
+      bindGrid('gridY', 'offsetY', function (v) { return B.clamp(Number(v) || 0, -B.OFFSET_MAX, B.OFFSET_MAX); });
       bindGrid('gridOpacity', 'opacity', function (v) { return B.clamp(Number(v), 0, 1); });
       bindGrid('gridColor', 'color', function (v) { return v; });
       bindCheck('gridGm', function () { return scene.grid; }, 'showGm');
@@ -462,8 +538,34 @@
     } catch (e) { scene = B.defaultScene(); }
     redrawFog();
     // Never let a stuck IndexedDB block the controls: show the page after 1.5 s and draw the map when it arrives.
-    var load = idbGet('map').then(function (blob) { return blob ? setMapBlob(blob) : null; })
-      .then(function (img) { if (img) { redrawFog(); draw(); } return img; }).catch(function () { return null; });
+    // Crash guard: if the saved map took the tab down last time (the flag below was never cleared),
+    // skip it once, without deleting it, so the page opens and another map can be loaded.
+    var flagKey = 'jl-battle-map-booting-' + (TV ? 'tv' : 'gm'), crashed = false;
+    try { crashed = localStorage.getItem(flagKey) === '1'; localStorage.removeItem(flagKey); } catch (e) {}
+    var load = idbGet('map').then(function (blob) {
+      if (!blob) return null;
+      if (crashed) {
+        status('The saved map froze this page last time, so it was not opened. Load another map.');
+        return null;
+      }
+      try { localStorage.setItem(flagKey, '1'); } catch (e) {}
+      return setMapBlob(blob).then(function (img) {
+        // Fail closed: a saved scene that is not this image's (stores drifted apart) gets full fog, not the old reveals.
+        if (!B.sceneFitsImage(scene, img.naturalWidth, img.naturalHeight, blob.name)) {
+          var sz = B.fogSize(img.naturalWidth, img.naturalHeight);
+          scene.map = { w: img.naturalWidth, h: img.naturalHeight, name: blob.name || scene.map.name || '' };
+          scene.fog = B.createFog(sz.cols, sz.rows, true);
+          status('The saved fog did not match the saved map, so the whole map starts hidden.');
+        }
+        return img;
+      }, function (e) { idbPut('map', null).catch(function () {}); throw e; });
+    })
+      .then(function (img) { if (img) { redrawFog(); draw(); } return img; }).catch(function () { return null; })
+      .then(function (img) {
+        // Cleared only after the first draw, on the next frame, so a hang in decode or draw leaves it set.
+        requestAnimationFrame(function () { setTimeout(function () { try { localStorage.removeItem(flagKey); } catch (e) {} }, 0); });
+        return img;
+      });
     return Promise.race([load, new Promise(function (res) { setTimeout(res, 1500); })]);
   }
 })();

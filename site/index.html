@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TV Battle Map with Fog of War for In-Person D&amp;D (Free, Offline)</title>
 <meta name="description" content="Free TV battle map with fog of war for in-person D&amp;D and any tabletop RPG. Load your map, paint fog on the GM screen, show the players a clean view on the TV. Grid, tokens, initiative tracker. No account, works offline, your maps never leave your computer.">
-<link rel="canonical" href="https://jarbaslabs.dev/battle-map/">
+<link rel="canonical" href="https://factota.dev/battle-map/">
 <link rel="manifest" href="manifest.webmanifest">
 <meta property="og:title" content="Free TV Battle Map with Fog of War">
 <meta property="og:description" content="GM screen plus a player view for the TV. Fog of war, grid, tokens and initiative. No account, offline.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://jarbaslabs.dev/battle-map/">
+<meta property="og:url" content="https://factota.dev/battle-map/">
 <meta name="theme-color" content="#1b1b24">
 <!-- analytics: the hosted copy adds a cookieless Cloudflare Web Analytics beacon here -->
 <script type="application/ld+json">
@@ -20,12 +20,12 @@
     {
       "@type": "WebApplication",
       "name": "TV Battle Map with Fog of War",
-      "url": "https://jarbaslabs.dev/battle-map/",
+      "url": "https://factota.dev/battle-map/",
       "applicationCategory": "GameApplication",
       "operatingSystem": "Any (web browser on a laptop connected to a TV)",
       "description": "Free battlemap for in-person D&D and other tabletop RPGs: GM view with fog of war, grid, tokens and initiative tracker, plus a player view for the TV.",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "publisher": { "@type": "Organization", "name": "Jarbas Labs", "url": "https://jarbaslabs.dev/" }
+      "publisher": { "@type": "Organization", "name": "Factota", "url": "https://factota.dev/" }
     },
     {
       "@type": "FAQPage",
@@ -75,6 +75,9 @@
   #initList li { display:flex; justify-content:space-between; align-items:center; padding:3px 6px; border-radius:4px; }
   #initList li.current { background:#4a3b1f; outline:1px solid var(--accent); }
   #status { min-height:1.5em; color: var(--muted); font-size:.9rem; }
+  .ownerbar { border:2px solid #e0a030; border-radius:6px; padding:8px; margin:0 0 8px; }
+  .ownerbar p { margin:0 0 6px; }
+  .hint { margin:4px 0 0; color: var(--muted); font-size:.8rem; }
   main.info { max-width: 760px; padding: 8px 16px 40px; margin: 0 auto; }
   main.info h2 { font-size:1.2rem; margin-top:1.6em; }
   footer { text-align:center; color:var(--muted); padding: 16px; font-size:.9rem; }
@@ -100,6 +103,10 @@
 
 <div class="app">
   <div class="side gmonly" aria-label="Game master controls">
+    <div id="ownerBar" class="ownerbar" role="alert" hidden>
+      <p>This battle map is open in another tab, and that tab now controls the TV. This tab is read-only: changes here are not shown or saved.</p>
+      <button id="takeOver" type="button">Use this tab</button>
+    </div>
     <fieldset>
       <legend>1. Map</legend>
       <label for="mapFile">Map image (JPG, PNG, WebP)</label>
@@ -198,6 +205,7 @@
       <div class="row"><button id="exportBtn" type="button">Save scene</button>
         <label for="importFile" class="btn">Open scene</label><input id="importFile" class="sr" type="file" accept=".json,application/json"></div>
       <label><input id="exportImg" type="checkbox" checked> Include the map image in the file</label>
+      <p class="hint">The image goes in as it is, with any photo data it carries (such as the location of a phone photo).</p>
     </fieldset>
     <p id="status" role="status"></p>
   </div>
@@ -234,7 +242,7 @@
   <h3>Which browsers work?</h3>
   <p>Current Chrome, Edge, Firefox and Safari. Both windows must be in the same browser on the same computer.</p>
 </main>
-<footer class="gmonly">Battle Map by <a href="https://jarbaslabs.dev/">Jarbas Labs</a>. Free, no account, no tracking cookies.</footer>
+<footer class="gmonly">Battle Map by <a href="https://factota.dev/">Factota</a>. Free, no account, no tracking cookies.</footer>
 <script src="core.js"></script>
 <script src="app.js"></script>
 </body>
